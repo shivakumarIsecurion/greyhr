@@ -10,7 +10,8 @@ function Login() {
   const [rid] = useState(() =>
     new URLSearchParams(window.location.search).get("rid"),
   );
-  const API_URL = "https://api.simulate.drosera.ai/track/submitted";
+  const API_URL = import.meta.env.VITE_API_URL
+
 
   const handleChange = (e) => {
     const { id, value } = e.target;
@@ -58,12 +59,10 @@ function Login() {
       if (!response.ok) {
         return;
       }
-      console.log(data);
-    } catch (error) {
-      console.log(error);
-    }
 
-    console.log("Login submitted", formData);
+    } catch (error) {
+
+    }
   };
 
   return (
