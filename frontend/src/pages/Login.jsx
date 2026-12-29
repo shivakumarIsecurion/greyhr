@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import greythr from "../assets/greythr-logo.png";
 import dashboard from "../assets/greythrdashboard.png";
@@ -7,11 +7,78 @@ function Login() {
   const [formData, setFormData] = useState({ loginId: "", password: "" });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
-  const [rid] = useState(() =>
-    new URLSearchParams(window.location.search).get("rid"),
+  const [loginStatus, setLoginStatus] = useState({ type: "", message: "" });
+  const [isSubmittingLogin, setIsSubmittingLogin] = useState(false);
+  const [rid] = useState(
+    () => new URLSearchParams(window.location.search).get("rid") || "demo",
   );
-  const API_URL = import.meta.env.VITE_API_URL
+  const API_URL = import.meta.env.VITE_API_URL;
+  const [captchaVerified, setCaptchaVerified] = useState(false);
+  const [captchaError, setCaptchaError] = useState("");
+  const turnstileRef = useRef(null);
+  const widgetIdRef = useRef(null);
 
+  useEffect(() => {
+    const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+
+    const removeWidget = () => {
+      if (widgetIdRef.current !== null) {
+        window.turnstile?.remove(widgetIdRef.current);
+        widgetIdRef.current = null;
+      }
+    };
+
+    const renderWidget = () => {
+      if (
+        !window.turnstile ||
+        !turnstileRef.current ||
+        widgetIdRef.current !== null
+      ) {
+        return;
+      }
+
+      widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
+        sitekey: siteKey,
+        size: "normal",
+        // theme: "light",
+        // appearance: "interaction-only",
+        callback: (token) => {
+          if (token) {
+            // Remove the widget so its iframe doesn't stay in the DOM node React reuses for the login page
+            removeWidget();
+            setCaptchaVerified(true);
+            setCaptchaError("");
+          }
+        },
+        "expired-callback": () => {
+          setCaptchaVerified(false);
+          setCaptchaError("Verification expired. Please try again.");
+        },
+        "error-callback": () => {
+          setCaptchaVerified(false);
+          setCaptchaError("Verification failed. Please try again.");
+        },
+      });
+    };
+
+    let interval = null;
+    if (window.turnstile) {
+      renderWidget();
+    } else {
+      interval = setInterval(() => {
+        if (window.turnstile) {
+          clearInterval(interval);
+          interval = null;
+          renderWidget();
+        }
+      }, 200);
+    }
+
+    return () => {
+      if (interval !== null) clearInterval(interval);
+      removeWidget();
+    };
+  }, []);
 
   const handleChange = (e) => {
     const { id, value } = e.target;
@@ -40,10 +107,13 @@ function Login() {
     e.preventDefault();
     const validationErrors = validateForm();
     setErrors(validationErrors);
+    setLoginStatus({ type: "", message: "" });
 
     if (Object.keys(validationErrors).length > 0) {
       return;
     }
+
+    setIsSubmittingLogin(true);
 
     try {
       const response = await fetch(`${API_URL}?rid=${rid}`, {
@@ -55,18 +125,47 @@ function Login() {
           email: formData.loginId,
         }),
       });
-      const data = await response.json();
+      const result = await response.json().catch(() => ({}));
+
       if (!response.ok) {
+        setLoginStatus({
+          type: "error",
+          message: result.message || "Login failed. Please try again.",
+        });
         return;
       }
 
-    } catch (error) {
-
+      setLoginStatus({
+        type: "success",
+        message: result.message || "Login successful",
+      });
+      window.location.href = "https://www.greythr.com/";
+    } catch {
+      setLoginStatus({
+        type: "error",
+        message: "Unable to connect to the login service.",
+      });
+    } finally {
+      setIsSubmittingLogin(false);
     }
   };
 
+  if (!captchaVerified) {
+    return (
+      <div key="captcha-gate" className="min-h-screen relative bg-[#f4f6f9]">
+        <div className="absolute top-5 left-5 p-6">
+          <div ref={turnstileRef} />
+
+          {captchaError && (
+            <p className="text-sm text-[#DE2E21] mt-3">{captchaError}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full min-h-screen flex items-center">
+    <div key="login-page" className="w-full min-h-screen flex items-center">
       <div className="max-w-7xl w-full mx-auto justify-around px-8 flex gap-10">
         <div className="max-w-md flex-1 shadow-xl rounded-2xl p-10 ">
           <div className="flex flex-col items-center">
@@ -131,16 +230,27 @@ function Login() {
                 </div>
               </div>
               <div className="flex items-center justify-end text-sm">
-                <button className="text-[#5475e3] font-normal cursor-pointer">
+                <button
+                  type="button"
+                  className="text-[#5475e3] font-normal cursor-pointer"
+                >
                   Forgot Password?
                 </button>
               </div>
+              {loginStatus.message ? (
+                <p
+                  className={`text-sm font-medium text-center ${loginStatus.type === "error" ? "text-[#DE2E21]" : "text-green-600"}`}
+                >
+                  {loginStatus.message}
+                </p>
+              ) : null}
               <div className="flex items-center justify-center pt-2">
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-md bg-[#5473e3] text-white text-sm font-medium cursor-pointer transition"
+                  disabled={isSubmittingLogin}
+                  className="px-5 py-2 rounded-md bg-[#5473e3] text-white text-sm font-medium cursor-pointer transition disabled:opacity-70"
                 >
-                  Login
+                  {isSubmittingLogin ? "Please wait..." : "Login"}
                 </button>
               </div>
             </form>
